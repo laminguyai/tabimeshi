@@ -37,6 +37,7 @@ import {
 } from './stage.js';
 import { advanceCurriculum, streakAfterVisit } from './streak.js';
 import { persistState } from './persist.js';
+import { assertBackup } from './backup.js';
 
 // ============================================================================
 // 1. 內置 90 日精選教材資料庫 (Embedded Curriculum - Offline First)
@@ -1122,8 +1123,7 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = (ev) => {
       try {
-        const data = JSON.parse(ev.target.result);
-        if (typeof data.currentDay !== 'number') throw new Error('Invalid');
+        const data = assertBackup(JSON.parse(ev.target.result));
         setState({
           ...INITIAL_STATE,
           ...data,

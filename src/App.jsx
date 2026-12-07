@@ -24,9 +24,7 @@ import {
   EyeOff,
   ArrowRight,
   CheckCircle2,
-  Globe,
-  Sparkles,
-  BookOpen
+  Sparkles
 } from 'lucide-react';
 
 // ============================================================================

@@ -38,6 +38,7 @@ import {
 import { advanceCurriculum, streakAfterVisit } from './streak.js';
 import { persistState } from './persist.js';
 import { assertBackup } from './backup.js';
+import { COMPREHENSION, comprehensionPercent as scoreComprehension } from './score.js';
 
 // ============================================================================
 // 1. 內置 90 日精選教材資料庫 (Embedded Curriculum - Offline First)
@@ -946,23 +947,18 @@ export default function App() {
     [state.katakanaStatus]
   );
 
-  const comprehensionPercent = useMemo(() => {
-    // 香港人識繁體漢字起點 20% + 片假名掌握度 (最高 +22%) + 會話掌握度 (最高 +20%) + 實測表現 (最高 +18%)
-    const base = 20;
-    const kataPts = Object.values(state.katakanaStatus).reduce(
-      (sum, v) => sum + (v === 'easy' ? 1 : v === 'good' ? 0.6 : 0.2),
-      0
-    );
-    const kataBonus = Math.min(22, Math.round((kataPts / allKatakana.length) * 22));
-    const phraseBonus = Math.min(
-      20,
-      Math.round((state.masteredPhrases.length / allPhrases.length) * 20)
-    );
-    const acc = state.quizStats.total > 0 ? state.quizStats.correct / state.quizStats.total : 0;
-    const vol = Math.min(1, state.quizStats.total / 8);
-    const quizBonus = Math.round(acc * vol * 18);
-    return Math.min(85, base + kataBonus + phraseBonus + quizBonus);
-  }, [state.katakanaStatus, state.masteredPhrases, state.quizStats, allKatakana.length, allPhrases.length]);
+  const comprehensionPercent = useMemo(
+    () =>
+      scoreComprehension({
+        katakanaStatus: state.katakanaStatus,
+        katakanaCount: allKatakana.length,
+        masteredCount: state.masteredPhrases.length,
+        phraseCount: allPhrases.length,
+        quizCorrect: state.quizStats.correct,
+        quizTotal: state.quizStats.total,
+      }),
+    [state.katakanaStatus, state.masteredPhrases, state.quizStats, allKatakana.length, allPhrases.length]
+  );
 
   // 每日三項任務達標判定
   const missions = useMemo(() => {
@@ -1305,7 +1301,7 @@ export default function App() {
           <div className="flex justify-between text-[10px] text-[#78716C] mt-1.5">
             <span>起點 20% (漢字優勢)</span>
             <span className="font-bold text-[#1C1917]">▲ 50% 旅行睇明一半通關線</span>
-            <span>85%+</span>
+            <span>{COMPREHENSION.cap}%+</span>
           </div>
         </div>
 

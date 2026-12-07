@@ -35,6 +35,7 @@ import {
   stageOptionLabel,
   stagePeriod,
 } from './stage.js';
+import { advanceCurriculum, streakAfterVisit } from './streak.js';
 
 // ============================================================================
 // 1. 內置 90 日精選教材資料庫 (Embedded Curriculum - Offline First)
@@ -810,22 +811,18 @@ const loadAppState = () => {
     if (!raw) return INITIAL_STATE;
     const parsed = JSON.parse(raw);
     const today = getTodayStr();
-    let streak = parsed.streak || 1;
-    let dailyProgress = parsed.dailyProgress || { ...INITIAL_STATE.dailyProgress, date: today };
-
-    if (dailyProgress.date !== today) {
-      const prev = new Date(dailyProgress.date);
-      const curr = new Date(today);
-      const diff = Math.round((curr - prev) / 86400000);
-      streak = diff === 1 ? streak + 1 : diff > 1 ? 1 : streak;
-      dailyProgress = {
-        date: today,
-        kataReviewed: 0,
-        phrasePracticed: 0,
-        quizAnswered: 0,
-        bannerDismissed: false
-      };
-    }
+    const storedDaily = parsed.dailyProgress || { ...INITIAL_STATE.dailyProgress, date: today };
+    const streak = streakAfterVisit(parsed.streak, storedDaily.date, today);
+    const dailyProgress =
+      storedDaily.date === today
+        ? storedDaily
+        : {
+            date: today,
+            kataReviewed: 0,
+            phrasePracticed: 0,
+            quizAnswered: 0,
+            bannerDismissed: false,
+          };
 
     return {
       ...INITIAL_STATE,
@@ -989,20 +986,17 @@ export default function App() {
   // 推進至 Day +1
   const handleAdvanceDay = () => {
     setState((prev) => {
-      const nextDay = Math.min(COURSE_DAYS, prev.currentDay + 1);
-      setQuizMode(quizModeForDay(nextDay));
-      showNotice(`已完成修行！推進至 Day ${nextDay} / ${COURSE_DAYS}`, '今日任務清單已更新，難度隨階段加深');
+      const next = advanceCurriculum(prev);
+      setQuizMode(quizModeForDay(next.currentDay));
+      showNotice(
+        `已完成修行！推進至 Day ${next.currentDay} / ${COURSE_DAYS}`,
+        '今日任務清單已更新，難度隨階段加深'
+      );
       return {
         ...prev,
-        currentDay: nextDay,
-        streak: prev.streak + 1,
-        dailyProgress: {
-          ...prev.dailyProgress,
-          kataReviewed: 0,
-          phrasePracticed: 0,
-          quizAnswered: 0,
-          bannerDismissed: false
-        }
+        currentDay: next.currentDay,
+        streak: next.streak,
+        dailyProgress: next.dailyProgress,
       };
     });
   };

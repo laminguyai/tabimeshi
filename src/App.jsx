@@ -41,9 +41,6 @@ import { assertBackup } from './backup.js';
 import { COMPREHENSION, comprehensionPercent as scoreComprehension } from './score.js';
 import { mergeById } from './merge-by-id.js';
 
-// ============================================================================
-// 1. 內置 90 日精選教材資料庫 (Embedded Curriculum - Offline First)
-// ============================================================================
 
 const BASE_KATAKANA = [
   {
@@ -672,7 +669,6 @@ const BASE_QUIZZES = [
   }
 ];
 
-// 內置模擬雲端季節限定擴充包（供用戶一鍵測試 Hybrid Live 題庫合併）
 const CLOUD_SEASONAL_PACK = {
   katakana: [
     {
@@ -765,9 +761,6 @@ const ROADMAP_PHASES = [
   }
 ];
 
-// ============================================================================
-// 2. 本地儲存結構與統一極簡樣式常數 (Storage & Strict Monochrome Tokens)
-// ============================================================================
 
 const STORAGE_KEY = 'tabimeshi_app_v1';
 
@@ -782,7 +775,7 @@ const INITIAL_STATE = {
   currentDay: 1,
   streak: 1,
   lastVisitDate: getTodayStr(),
-  katakanaStatus: {}, // { [id]: 'hard' | 'good' | 'easy' }
+  katakanaStatus: {},
   masteredPhrases: [],
   starredPhrases: ['p01', 'p02', 'p06'],
   quizStats: { total: 0, correct: 0 },
@@ -800,7 +793,7 @@ const INITIAL_STATE = {
     slowAudio: false,
     reminderEnabled: true,
     reminderTime: '21:00',
-    persona: 'anime', // 'anime' | 'okami'
+    persona: 'anime',
     liveUrl: ''
   },
   customItems: {
@@ -842,7 +835,6 @@ const loadAppState = () => {
   }
 };
 
-// 嚴格單色標籤與唯一朱色重點樣式
 const STONE_TAG =
   'inline-flex items-center gap-1 text-[11px] font-semibold bg-[#F5F5F4] text-[#292524] border border-[#E7E5E4] px-2.5 py-0.5 rounded-md';
 const CHARCOAL_TAG =
@@ -850,28 +842,23 @@ const CHARCOAL_TAG =
 const VERMILION_TAG =
   'inline-flex items-center gap-1 text-[11px] font-semibold bg-[#FFF7ED] text-[#C2410C] border border-[#E6E4DD] px-2.5 py-0.5 rounded-md';
 
-// ============================================================================
-// 3. 主應用程式組件 (Main App Component)
-// ============================================================================
 
 export default function App() {
   const [state, setState] = useState(loadAppState);
-  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'katakana' | 'phrases' | 'quiz' | 'settings'
-  const [viewportMode, setViewportMode] = useState('desktop'); // 'mobile' | 'desktop'
+  const [activeTab, setActiveTab] = useState('home');
+  const [viewportMode, setViewportMode] = useState('desktop');
 
-  // 語音與全局訊息狀態
   const [speakingKey, setSpeakingKey] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
 
-  // 分頁局部互動狀態
   const [kataFilter, setKataFilter] = useState('all');
   const [kataIdx, setKataIdx] = useState(0);
   const [kataExpanded, setKataExpanded] = useState(false);
 
   const [phraseFilter, setPhraseFilter] = useState('booking');
 
-  const [quizMode, setQuizMode] = useState('lv1'); // 'lv1' | 'lv2' | 'lv3' | 'mistakes'
+  const [quizMode, setQuizMode] = useState('lv1');
   const [quizIdx, setQuizIdx] = useState(0);
   const [pickedOptionId, setPickedOptionId] = useState(null);
 
@@ -879,7 +866,6 @@ export default function App() {
   const [isSyncing, setIsSyncing] = useState(false);
   const fileInputRef = useRef(null);
 
-  // 同步儲存至 localStorage
   useEffect(() => {
     persistState(localStorage, STORAGE_KEY, state);
   }, [state]);
@@ -890,7 +876,6 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
-  // 合併內置教材與已同步雲端項目
   const allKatakana = useMemo(
     () => mergeById(BASE_KATAKANA, state.customItems.katakana),
     [state.customItems.katakana]
@@ -901,7 +886,6 @@ export default function App() {
     [state.customItems.phrases]
   );
 
-  // Web Speech API 真人日語朗讀 (`ja-JP`)
   const playJapanese = useCallback(
     (rawText, key) => {
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -933,7 +917,6 @@ export default function App() {
     [state.settings.slowAudio, showNotice]
   );
 
-  // 目前階段與實景解讀力 % 計算
   const currentStage = stageForDay(state.currentDay);
   const currentPhase = ROADMAP_PHASES[currentStage - 1];
 
@@ -955,7 +938,6 @@ export default function App() {
     [state.katakanaStatus, state.masteredPhrases, state.quizStats, allKatakana.length, allPhrases.length]
   );
 
-  // 每日三項任務達標判定
   const missions = useMemo(() => {
     const dp = state.dailyProgress;
     const m1 = dp.kataReviewed >= 3;
@@ -964,7 +946,6 @@ export default function App() {
     return { m1, m2, m3, allDone: m1 && m2 && m3 };
   }, [state.dailyProgress]);
 
-  // 更新設定輔助函數
   const updateSetting = (key, value) => {
     setState((prev) => ({
       ...prev,
@@ -972,7 +953,6 @@ export default function App() {
     }));
   };
 
-  // 推進至 Day +1
   const handleAdvanceDay = () => {
     const next = advanceCurriculum(state);
     if (next.currentDay === state.currentDay) return;
@@ -992,7 +972,6 @@ export default function App() {
     });
   };
 
-  // 片假名 SRS 評分
   const handleRateKatakana = (cardId, level, listLen) => {
     setState((prev) => ({
       ...prev,
@@ -1008,7 +987,6 @@ export default function App() {
     }
   };
 
-  // 切換會話收藏 ★ 與已掌握 ✓
   const toggleStarPhrase = (id) => {
     setState((prev) => {
       const has = prev.starredPhrases.includes(id);
@@ -1039,7 +1017,6 @@ export default function App() {
     });
   };
 
-  // 處理實景測試作答與錯題簿更新
   const handleAnswerQuiz = (question, option) => {
     if (pickedOptionId) return;
     setPickedOptionId(option.id);
@@ -1071,7 +1048,6 @@ export default function App() {
     });
   };
 
-  // 測試每日提示通知
   const handleTriggerNotification = async () => {
     const copy =
       state.settings.persona === 'anime'
@@ -1088,13 +1064,11 @@ export default function App() {
           return;
         }
       } catch {
-        // Fallback to toast inside preview iframe
       }
     }
     showNotice(`每日提示預覽（${state.settings.reminderTime}）`, copy);
   };
 
-  // 匯出 / 匯入 / 重設資料
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1170,9 +1144,6 @@ export default function App() {
     );
   };
 
-  // ============================================================================
-  // 過濾後嘅學習清單
-  // ============================================================================
 
   const filteredKatakana = useMemo(() => {
     return allKatakana.filter((item) => {
@@ -1203,12 +1174,8 @@ export default function App() {
   const safeKataIdx = filteredKatakana.length ? kataIdx % filteredKatakana.length : 0;
   const safeQuizIdx = filteredQuizzes.length ? quizIdx % filteredQuizzes.length : 0;
 
-  // ============================================================================
-  // 分頁渲染 1：首頁 (今日修行)
-  // ============================================================================
   const renderHomeTab = () => (
     <div className="space-y-5">
-      {/* 可關閉每日學習提示橫幅 */}
       {state.settings.reminderEnabled && !state.dailyProgress.bannerDismissed && (
         <div className="bg-[#FFF7ED] border border-[#E6E4DD] rounded-2xl p-4 flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -1241,7 +1208,6 @@ export default function App() {
         </div>
       )}
 
-      {/* 90日核心進度儀表板 */}
       <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -1259,7 +1225,6 @@ export default function App() {
           {currentPhase.desc}
         </p>
 
-        {/* 實景解讀力 % 動態進度條 */}
         <div className="mt-4 bg-[#F8F7F4] border border-[#E6E4DD] rounded-xl p-4">
           <div className="flex flex-wrap items-end justify-between gap-2 mb-2">
             <div>
@@ -1300,7 +1265,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* 日數選擇器 + 完成今日修行推進按鈕 */}
         <div className="mt-4 pt-4 border-t border-[#E6E4DD] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs">
             <label htmlFor="day-select" className="font-semibold text-[#57534E]">
@@ -1335,7 +1299,6 @@ export default function App() {
         </div>
       </div>
 
-      {/* 三大每日漸進式任務 */}
       <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5 space-y-3">
         <div className="flex items-center justify-between">
           <div>
@@ -1351,7 +1314,6 @@ export default function App() {
           </span>
         </div>
 
-        {/* 任務 1 */}
         <button
           onClick={() => setActiveTab('katakana')}
           className="w-full text-left bg-[#F8F7F4] hover:bg-[#F5F5F4] border border-[#E6E4DD] rounded-xl p-4 flex items-center justify-between gap-3 transition-colors cursor-pointer group"
@@ -1384,7 +1346,6 @@ export default function App() {
           <ChevronRight className="w-4 h-4 text-[#78716C] group-hover:text-[#C2410C] shrink-0" />
         </button>
 
-        {/* 任務 2 */}
         <button
           onClick={() => setActiveTab('phrases')}
           className="w-full text-left bg-[#F8F7F4] hover:bg-[#F5F5F4] border border-[#E6E4DD] rounded-xl p-4 flex items-center justify-between gap-3 transition-colors cursor-pointer group"
@@ -1417,7 +1378,6 @@ export default function App() {
           <ChevronRight className="w-4 h-4 text-[#78716C] group-hover:text-[#C2410C] shrink-0" />
         </button>
 
-        {/* 任務 3 */}
         <button
           onClick={() => {
             setQuizMode(quizModeForStage(currentStage));
@@ -1459,9 +1419,6 @@ export default function App() {
     </div>
   );
 
-  // ============================================================================
-  // 分頁渲染 2：片假名破冰館
-  // ============================================================================
   const renderKatakanaTab = () => {
     const categories = [
       { id: 'all', label: '全部' },
@@ -1516,7 +1473,6 @@ export default function App() {
           </div>
         ) : (
           <div className="bg-white border border-[#E6E4DD] rounded-2xl overflow-hidden">
-            {/* 卡片頂欄 */}
             <div className="bg-[#F8F7F4] px-4 sm:px-6 py-3 border-b border-[#E6E4DD] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className={CHARCOAL_TAG}>Lv.{card.stage}</span>
@@ -1563,7 +1519,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 卡片主體 */}
             <div className="p-6 sm:p-8 text-center">
               <p className="text-xs text-[#78716C]">用你熟悉嘅平假名讀出呢組片假名：</p>
               <div className="text-3xl sm:text-5xl font-bold tracking-wider text-[#1C1917] my-4">
@@ -1646,7 +1601,6 @@ export default function App() {
               )}
             </div>
 
-            {/* SRS 記憶度按鈕 */}
             <div className="bg-[#F8F7F4] px-4 sm:px-6 py-3.5 border-t border-[#E6E4DD]">
               <div className="grid grid-cols-3 gap-2.5">
                 {[
@@ -1686,9 +1640,6 @@ export default function App() {
     );
   };
 
-  // ============================================================================
-  // 分頁渲染 3：餐廳＆旅行會話 (Lv.1 單字急救 + Lv.2 萬能單句)
-  // ============================================================================
   const renderPhrasesTab = () => {
     const categories = [
       { id: 'booking', label: '訂位＆入座' },
@@ -1738,7 +1689,6 @@ export default function App() {
                   key={item.id}
                   className="bg-white border border-[#E6E4DD] rounded-2xl p-4 sm:p-5 space-y-3.5"
                 >
-                  {/* 標題與收藏/掌握按鈕 */}
                   <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#E6E4DD] pb-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2 mb-1">
@@ -1780,13 +1730,11 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* 並排 Lv.1 單字急救 vs Lv.2 萬能禮貌單句 */}
                   <div
                     className={`grid gap-3 ${
                       viewportMode === 'desktop' ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'
                     }`}
                   >
-                    {/* Lv.1 單字急救 */}
                     <div className="bg-[#F8F7F4] border border-[#E6E4DD] rounded-xl p-3.5 flex flex-col justify-between">
                       <div>
                         <div className="flex items-center justify-between mb-2">
@@ -1820,7 +1768,6 @@ export default function App() {
                       </p>
                     </div>
 
-                    {/* Lv.2 萬能單句 */}
                     <div className="bg-white border border-[#292524]/30 rounded-xl p-3.5 flex flex-col justify-between">
                       <div>
                         <div className="flex items-center justify-between mb-2">
@@ -1855,7 +1802,6 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* 廣東話現場貼士 */}
                   <div className="bg-[#F8F7F4] border border-[#E6E4DD] rounded-xl px-3.5 py-2.5 text-xs text-[#57534E]">
                     <span className="font-bold text-[#1C1917] mr-1.5">現場貼士：</span>
                     {item.tip}
@@ -1869,9 +1815,6 @@ export default function App() {
     );
   };
 
-  // ============================================================================
-  // 分頁渲染 4：每日實景測試 ＆ 錯題簿
-  // ============================================================================
   const renderQuizTab = () => {
     const modes = [
       { id: 'lv1', label: 'Lv.1 初階' },
@@ -1962,7 +1905,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 題目情境展示：店員對話 vs 餐牌食券機 */}
             {q.type === 'roleplay' ? (
               <div className="bg-[#F8F7F4] border border-[#E6E4DD] rounded-xl p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -2019,7 +1961,6 @@ export default function App() {
               {q.question}
             </div>
 
-            {/* 選項列表 */}
             <div className="space-y-2.5">
               {q.options.map((opt) => {
                 const isPicked = pickedOptionId === opt.id;
@@ -2076,7 +2017,6 @@ export default function App() {
               })}
             </div>
 
-            {/* 即時廣東話詳解 & 下一題按鈕 */}
             {pickedOptionId && (
               <div className="bg-[#F8F7F4] border border-[#E6E4DD] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs sm:text-sm text-[#1C1917] leading-relaxed flex-1">
@@ -2102,16 +2042,12 @@ export default function App() {
     );
   };
 
-  // ============================================================================
-  // 分頁渲染 5：90日路線 ＆ 混合資料設定
-  // ============================================================================
   const renderSettingsTab = () => (
     <div
       className={`grid gap-5 ${
         viewportMode === 'desktop' ? 'grid-cols-1 lg:grid-cols-12' : 'grid-cols-1'
       }`}
     >
-      {/* 左欄：3個月漸進式路線圖 */}
       <div
         className={`${
           viewportMode === 'desktop' ? 'lg:col-span-7' : ''
@@ -2159,9 +2095,7 @@ export default function App() {
         </div>
       </div>
 
-      {/* 右欄：每日提示設定 + Hybrid 資料同步與備份 */}
       <div className={`${viewportMode === 'desktop' ? 'lg:col-span-5' : ''} space-y-4`}>
-        {/* 每日提示面板 */}
         <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5 space-y-3.5">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-[#1C1917] text-base">每日學習提示設定</h3>
@@ -2226,7 +2160,6 @@ export default function App() {
           </button>
         </div>
 
-        {/* Hybrid 資料層面板：Live JSON 同步 + 備份匯出入 */}
         <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5 space-y-3.5">
           <div>
             <span className={STONE_TAG}>Hybrid 混合資料架構（離線優先＋雲端擴充）</span>
@@ -2368,7 +2301,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8F7F4] text-[#1C1917] flex flex-col font-sans">
-      {/* 頂部全局控制列：注音、拼音、慢速發音、手機/網頁視角切換 */}
       <header className="bg-white border-b border-[#E6E4DD] px-3 sm:px-5 py-2.5 sticky top-0 z-40">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -2419,7 +2351,6 @@ export default function App() {
               {state.settings.slowAudio ? '0.8x 慢速' : '1.0x 正常'}
             </button>
 
-            {/* 視角切換器 */}
             <div className="flex items-center bg-[#F8F7F4] p-0.5 rounded-xl border border-[#E6E4DD]">
               <button
                 onClick={() => setViewportMode('mobile')}
@@ -2448,7 +2379,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* 全局和紙風 Toast 通知 */}
       {toast && (
         <div className="fixed bottom-20 sm:bottom-6 right-4 left-4 sm:left-auto sm:max-w-sm z-50 bg-[#1C1917] text-white rounded-2xl p-4 shadow-lg border border-[#292524]">
           <div className="flex items-start justify-between gap-2">
@@ -2468,10 +2398,8 @@ export default function App() {
         </div>
       )}
 
-      {/* 主內容區：支援手機模擬框 vs 響應式網頁雙欄 */}
       <main className="flex-1 py-5 px-3 sm:px-6 flex justify-center items-start">
         {viewportMode === 'mobile' ? (
-          /* 📱 手機 App 視角容器 */
           <div className="w-full max-w-[430px] bg-[#F8F7F4] rounded-[2.25rem] border-[6px] border-[#1C1917] shadow-lg overflow-hidden flex flex-col min-h-[740px] max-h-[840px]">
             <div className="bg-white border-b border-[#E6E4DD] px-5 pt-3 pb-3 shrink-0">
               <div className="w-16 h-1 bg-[#E7E5E4] rounded-full mx-auto mb-2.5" />
@@ -2516,9 +2444,7 @@ export default function App() {
             </nav>
           </div>
         ) : (
-          /* 💻 網頁版跨平台響應式佈局 */
           <div className="w-full max-w-6xl grid grid-cols-1 md:grid-cols-12 gap-6 items-start pb-16 md:pb-6">
-            {/* 左側桌面導航欄 */}
             <aside className="hidden md:flex md:col-span-3 bg-white border border-[#E6E4DD] rounded-2xl p-4 flex-col justify-between sticky top-20">
               <div>
                 <div className="flex items-center gap-3 pb-4 mb-4 border-b border-[#E6E4DD]">
@@ -2575,10 +2501,8 @@ export default function App() {
               </div>
             </aside>
 
-            {/* 右側主畫面 */}
             <section className="md:col-span-9">{renderActiveContent()}</section>
 
-            {/* 窄螢幕底部導航列 */}
             <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-[#E6E4DD] px-2 py-2 grid grid-cols-5 gap-1 z-30">
               {navItems.map((item) => {
                 const Icon = item.icon;

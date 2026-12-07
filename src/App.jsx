@@ -36,6 +36,7 @@ import {
   stagePeriod,
 } from './stage.js';
 import { advanceCurriculum, streakAfterVisit } from './streak.js';
+import { persistState } from './persist.js';
 
 // ============================================================================
 // 1. 內置 90 日精選教材資料庫 (Embedded Curriculum - Offline First)
@@ -877,11 +878,7 @@ export default function App() {
 
   // 同步儲存至 localStorage
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota errors gracefully
-    }
+    persistState(localStorage, STORAGE_KEY, state);
   }, [state]);
 
   const showNotice = useCallback((title, detail = '') => {

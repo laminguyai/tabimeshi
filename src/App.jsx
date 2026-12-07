@@ -2303,7 +2303,6 @@ export default function App() {
             />
           </div>
 
-          {/* 行內安全重設進度（絕不使用 window.confirm） */}
           <div className="pt-2 border-t border-[#E6E4DD]">
             {!confirmReset ? (
               <button

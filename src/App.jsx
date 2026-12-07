@@ -26,6 +26,15 @@ import {
   CheckCircle2,
   Sparkles
 } from 'lucide-react';
+import {
+  COURSE_DAYS,
+  quizModeForDay,
+  quizModeForStage,
+  stageForDay,
+  stageForQuizMode,
+  stageOptionLabel,
+  stagePeriod,
+} from './stage.js';
 
 // ============================================================================
 // 1. 內置 90 日精選教材資料庫 (Embedded Curriculum - Offline First)
@@ -715,7 +724,7 @@ const CLOUD_SEASONAL_PACK = {
 const ROADMAP_PHASES = [
   {
     stage: 1,
-    period: 'Month 1 ・ Day 1 – 30',
+    period: stagePeriod(1),
     title: '第一階段：餐牌片假名破冰 ＆ Lv.1 單字急救',
     target: '實景解讀 20% ➔ 35%',
     desc: '利用你本身識平假名同繁體漢字嘅優勢，先攻克最易混淆嘅餐牌／便利店片假名，並用 1–2 個關鍵詞開口報人數同指餐牌落單。',
@@ -727,7 +736,7 @@ const ROADMAP_PHASES = [
   },
   {
     stage: 2,
-    period: 'Month 2 ・ Day 31 – 60',
+    period: stagePeriod(2),
     title: '第二階段：餐廳訂位落單・客製化 ＆ Lv.2 萬能單句',
     target: '實景解讀 35% ➔ 48%',
     desc: '由單字升級到完整禮貌單句，無論網上訂位報到、揀吧枱／禁煙席、問招牌推薦、要求走蔥少冰或分單埋單都輕鬆應付。',
@@ -739,7 +748,7 @@ const ROADMAP_PHASES = [
   },
   {
     stage: 3,
-    period: 'Month 3 ・ Day 61 – 90',
+    period: stagePeriod(3),
     title: '第三階段：名店預約條款・聖地巡禮 ＆ 50%+ 實景通關',
     target: '實景解讀 48% ➔ 60%+',
     desc: '綜合「50%漢字線索＋片假名外來語＋萬能禮貌單句」，無懼 Tabelog 預約細則、Last Order 加單及動漫聯乘活動告示，自信去日本自由行。',
@@ -934,7 +943,7 @@ export default function App() {
   );
 
   // 目前階段與實景解讀力 % 計算
-  const currentStage = state.currentDay <= 30 ? 1 : state.currentDay <= 60 ? 2 : 3;
+  const currentStage = stageForDay(state.currentDay);
   const currentPhase = ROADMAP_PHASES[currentStage - 1];
 
   const masteredKataCount = useMemo(
@@ -980,10 +989,9 @@ export default function App() {
   // 推進至 Day +1
   const handleAdvanceDay = () => {
     setState((prev) => {
-      const nextDay = Math.min(90, prev.currentDay + 1);
-      const nextStage = nextDay <= 30 ? 'lv1' : nextDay <= 60 ? 'lv2' : 'lv3';
-      setQuizMode(nextStage);
-      showNotice(`已完成修行！推進至 Day ${nextDay} / 90`, '今日任務清單已更新，難度隨階段加深');
+      const nextDay = Math.min(COURSE_DAYS, prev.currentDay + 1);
+      setQuizMode(quizModeForDay(nextDay));
+      showNotice(`已完成修行！推進至 Day ${nextDay} / ${COURSE_DAYS}`, '今日任務清單已更新，難度隨階段加深');
       return {
         ...prev,
         currentDay: nextDay,
@@ -1128,7 +1136,7 @@ export default function App() {
           settings: { ...INITIAL_STATE.settings, ...(data.settings || {}) },
           customItems: { ...INITIAL_STATE.customItems, ...(data.customItems || {}) }
         });
-        showNotice('成功還原學習進度！', `目前已恢復至 Day ${data.currentDay} / 90`);
+        showNotice('成功還原學習進度！', `目前已恢復至 Day ${data.currentDay} / ${COURSE_DAYS}`);
       } catch {
         showNotice('備份檔格式錯誤', '請選擇由本程式匯出嘅 JSON 檔案');
       }
@@ -1203,7 +1211,7 @@ export default function App() {
     if (quizMode === 'mistakes') {
       return BASE_QUIZZES.filter((q) => state.mistakeIds.includes(q.id));
     }
-    const targetStage = quizMode === 'lv1' ? 1 : quizMode === 'lv2' ? 2 : 3;
+    const targetStage = stageForQuizMode(quizMode);
     return BASE_QUIZZES.filter((q) => q.stage === targetStage);
   }, [quizMode, state.mistakeIds]);
 
@@ -1252,7 +1260,7 @@ export default function App() {
       <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className={CHARCOAL_TAG}>Day {state.currentDay} / 90</span>
+            <span className={CHARCOAL_TAG}>Day {state.currentDay} / {COURSE_DAYS}</span>
             <span className={STONE_TAG}>{currentPhase.period}</span>
           </div>
           <span className={VERMILION_TAG}>
@@ -1319,13 +1327,13 @@ export default function App() {
               onChange={(e) => {
                 const d = Number(e.target.value);
                 setState((prev) => ({ ...prev, currentDay: d }));
-                setQuizMode(d <= 30 ? 'lv1' : d <= 60 ? 'lv2' : 'lv3');
+                setQuizMode(quizModeForDay(d));
               }}
               className="bg-[#F8F7F4] border border-[#E6E4DD] rounded-lg px-2.5 py-1.5 font-bold text-[#1C1917] cursor-pointer"
             >
-              {Array.from({ length: 90 }, (_, i) => i + 1).map((d) => (
+              {Array.from({ length: COURSE_DAYS }, (_, i) => i + 1).map((d) => (
                 <option key={d} value={d}>
-                  Day {d} {d <= 30 ? '(Month 1 初階)' : d <= 60 ? '(Month 2 進階)' : '(Month 3 實戰)'}
+                  Day {d} {stageOptionLabel(d)}
                 </option>
               ))}
             </select>
@@ -1333,10 +1341,10 @@ export default function App() {
 
           <button
             onClick={handleAdvanceDay}
-            disabled={state.currentDay >= 90}
+            disabled={state.currentDay >= COURSE_DAYS}
             className="inline-flex items-center gap-1.5 bg-[#C2410C] hover:opacity-95 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-opacity cursor-pointer disabled:opacity-40"
           >
-            完成今日修行（推進至 Day {Math.min(90, state.currentDay + 1)}）
+            完成今日修行（推進至 Day {Math.min(COURSE_DAYS, state.currentDay + 1)}）
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -1427,7 +1435,7 @@ export default function App() {
         {/* 任務 3 */}
         <button
           onClick={() => {
-            setQuizMode(currentStage === 1 ? 'lv1' : currentStage === 2 ? 'lv2' : 'lv3');
+            setQuizMode(quizModeForStage(currentStage));
             setActiveTab('quiz');
           }}
           className="w-full text-left bg-[#F8F7F4] hover:bg-[#F5F5F4] border border-[#E6E4DD] rounded-xl p-4 flex items-center justify-between gap-3 transition-colors cursor-pointer group"
@@ -2488,7 +2496,7 @@ export default function App() {
                     旅食アニ日語
                   </span>
                   <span className="text-[10px] text-[#78716C]">
-                    Day {state.currentDay}/90 ・ 解讀力 {comprehensionPercent}%
+                    Day {state.currentDay}/{COURSE_DAYS} ・ 解讀力 {comprehensionPercent}%
                   </span>
                 </div>
                 <span className={VERMILION_TAG}>

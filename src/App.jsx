@@ -39,6 +39,7 @@ import { advanceCurriculum, streakAfterVisit } from './streak.js';
 import { persistState } from './persist.js';
 import { assertBackup } from './backup.js';
 import { COMPREHENSION, comprehensionPercent as scoreComprehension } from './score.js';
+import { mergeById } from './merge-by-id.js';
 
 // ============================================================================
 // 1. 內置 90 日精選教材資料庫 (Embedded Curriculum - Offline First)
@@ -890,21 +891,15 @@ export default function App() {
   }, []);
 
   // 合併內置教材與已同步雲端項目
-  const allKatakana = useMemo(() => {
-    const map = new Map(BASE_KATAKANA.map((item) => [item.id, item]));
-    (state.customItems.katakana || []).forEach((item) => {
-      if (item?.id) map.set(item.id, item);
-    });
-    return Array.from(map.values());
-  }, [state.customItems.katakana]);
+  const allKatakana = useMemo(
+    () => mergeById(BASE_KATAKANA, state.customItems.katakana),
+    [state.customItems.katakana]
+  );
 
-  const allPhrases = useMemo(() => {
-    const map = new Map(BASE_PHRASES.map((item) => [item.id, item]));
-    (state.customItems.phrases || []).forEach((item) => {
-      if (item?.id) map.set(item.id, item);
-    });
-    return Array.from(map.values());
-  }, [state.customItems.phrases]);
+  const allPhrases = useMemo(
+    () => mergeById(BASE_PHRASES, state.customItems.phrases),
+    [state.customItems.phrases]
+  );
 
   // Web Speech API 真人日語朗讀 (`ja-JP`)
   const playJapanese = useCallback(

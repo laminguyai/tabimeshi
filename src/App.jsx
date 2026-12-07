@@ -985,18 +985,20 @@ export default function App() {
 
   // 推進至 Day +1
   const handleAdvanceDay = () => {
+    const next = advanceCurriculum(state);
+    if (next.currentDay === state.currentDay) return;
+    setQuizMode(quizModeForDay(next.currentDay));
+    showNotice(
+      `已完成修行！推進至 Day ${next.currentDay} / ${COURSE_DAYS}`,
+      '今日任務清單已更新，難度隨階段加深'
+    );
     setState((prev) => {
-      const next = advanceCurriculum(prev);
-      setQuizMode(quizModeForDay(next.currentDay));
-      showNotice(
-        `已完成修行！推進至 Day ${next.currentDay} / ${COURSE_DAYS}`,
-        '今日任務清單已更新，難度隨階段加深'
-      );
+      const stepped = advanceCurriculum(prev);
       return {
         ...prev,
-        currentDay: next.currentDay,
-        streak: next.streak,
-        dailyProgress: next.dailyProgress,
+        currentDay: stepped.currentDay,
+        streak: stepped.streak,
+        dailyProgress: stepped.dailyProgress,
       };
     });
   };
@@ -1052,16 +1054,17 @@ export default function App() {
   const handleAnswerQuiz = (question, option) => {
     if (pickedOptionId) return;
     setPickedOptionId(option.id);
+    if (option.isCorrect && state.mistakeIds.includes(question.id)) {
+      setTimeout(() => showNotice('已從錯題簿移除！', '你已成功掌握呢條日本實景題'), 200);
+    }
 
     setState((prev) => {
       const wasMistake = prev.mistakeIds.includes(question.id);
-      let nextMistakes = [...prev.mistakeIds];
-
+      let nextMistakes = prev.mistakeIds;
       if (!option.isCorrect && !wasMistake) {
-        nextMistakes.push(question.id);
+        nextMistakes = [...prev.mistakeIds, question.id];
       } else if (option.isCorrect && wasMistake) {
-        nextMistakes = nextMistakes.filter((id) => id !== question.id);
-        setTimeout(() => showNotice('已從錯題簿移除！', '你已成功掌握呢條日本實景題'), 200);
+        nextMistakes = prev.mistakeIds.filter((id) => id !== question.id);
       }
 
       return {

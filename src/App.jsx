@@ -855,12 +855,17 @@ export default function App() {
   const [kataFilter, setKataFilter] = useState('all');
   const [kataIdx, setKataIdx] = useState(0);
   const [kataExpanded, setKataExpanded] = useState(false);
+  const [kataCompleted, setKataCompleted] = useState(false);
 
   const [phraseFilter, setPhraseFilter] = useState('booking');
 
   const [quizMode, setQuizMode] = useState('lv1');
   const [quizIdx, setQuizIdx] = useState(0);
   const [pickedOptionId, setPickedOptionId] = useState(null);
+  const [quizCompleted, setQuizCompleted] = useState(false);
+  const [quizRoundStats, setQuizRoundStats] = useState({ answered: 0, correct: 0 });
+
+  const [dailySession, setDailySession] = useState(null);
 
   const [confirmReset, setConfirmReset] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -982,8 +987,10 @@ export default function App() {
       }
     }));
     setKataExpanded(false);
-    if (listLen > 1) {
-      setKataIdx((prev) => (prev + 1) % listLen);
+    if (safeKataIdx + 1 >= listLen) {
+      setKataCompleted(true);
+    } else {
+      setKataIdx(safeKataIdx + 1);
     }
   };
 
@@ -1020,6 +1027,146 @@ export default function App() {
   const handleAnswerQuiz = (question, option) => {
     if (pickedOptionId) return;
     setPickedOptionId(option.id);
+    setQuizRoundStats((prev) => ({
+      answered: prev.answered + 1,
+      correct: prev.correct + (option.isCorrect ? 1 : 0)
+    }));
+    if (option.isCorrect && state.mistakeIds.includes(question.id)) {
+      setTimeout(() => showNotice('已從錯題簿移除！', '你已成功掌握呢條日本實景題'), 200);
+    }
+
+    setState((prev) => {
+      const wasMistake = prev.mistakeIds.includes(question.id);
+      let nextMistakes = prev.mistakeIds;
+      if (!option.isCorrect && !wasMistake) {
+        nextMistakes = [...prev.mistakeIds, question.id];
+      } else if (option.isCorrect && wasMistake) {
+        nextMistakes = prev.mistakeIds.filter((id) => id !== question.id);
+      }
+
+      return {
+        ...prev,
+        quizStats: {
+          total: prev.quizStats.total + 1,
+          correct: prev.quizStats.correct + (option.isCorrect ? 1 : 0)
+        },
+        mistakeIds: nextMistakes,
+        dailyProgress: {
+          ...prev.dailyProgress,
+          quizAnswered: prev.dailyProgress.quizAnswered + 1
+        }
+      };
+    });
+  };
+
+  const startDailySession = (forceFull = false) => {
+    const dp = state.dailyProgress;
+    const kataNeed = forceFull ? 3 : Math.max(0, 3 - dp.kataReviewed);
+    const phraseNeed = forceFull ? 2 : Math.max(0, 2 - dp.phrasePracticed);
+    const quizNeed = forceFull ? 1 : Math.max(0, 1 - dp.quizAnswered);
+
+    const kataRanked = [...allKatakana].sort((a, b) => {
+      const rank = (item) => {
+        const st = state.katakanaStatus[item.id];
+        if (!st) return 0;
+        if (st === 'hard') return 1;
+        if (st === 'good') return 2;
+        return 3;
+      };
+      return rank(a) - rank(b);
+    });
+    const pickedKata = kataRanked.slice(0, kataNeed).map((item) => ({ kind: 'katakana', item }));
+
+    const phraseRanked = [...allPhrases].sort((a, b) => {
+      const aDone = state.masteredPhrases.includes(a.id) ? 1 : 0;
+      const bDone = state.masteredPhrases.includes(b.id) ? 1 : 0;
+      return aDone - bDone;
+    });
+    const pickedPhrases = phraseRanked.slice(0, phraseNeed).map((item) => ({ kind: 'phrase', item }));
+
+    const stageQuizzes = BASE_QUIZZES.filter((q) => q.stage === currentStage);
+    const quizPool = stageQuizzes.length ? stageQuizzes : BASE_QUIZZES;
+    const quizRanked = [...quizPool].sort((a, b) => {
+      const aMistake = state.mistakeIds.includes(a.id) ? 0 : 1;
+      const bMistake = state.mistakeIds.includes(b.id) ? 0 : 1;
+      return aMistake - bMistake;
+    });
+    const pickedQuiz = quizRanked.slice(0, quizNeed).map((item) => ({ kind: 'quiz', item }));
+
+    const steps = [...pickedKata, ...pickedPhrases, ...pickedQuiz];
+    if (steps.length === 0) {
+      return;
+    }
+
+    setDailySession({
+      steps,
+      idx: 0,
+      expanded: false,
+      pickedOptionId: null,
+      kataRated: 0,
+      phraseDone: 0,
+      quizTotal: 0,
+      quizCorrect: 0,
+      completed: false
+    });
+    setActiveTab('daily');
+  };
+
+  const advanceDailyStep = (extra = {}) => {
+    setDailySession((prev) => {
+      if (!prev) return null;
+      const nextIdx = prev.idx + 1;
+      const isDone = nextIdx >= prev.steps.length;
+      return {
+        ...prev,
+        ...extra,
+        idx: isDone ? prev.idx : nextIdx,
+        expanded: false,
+        pickedOptionId: null,
+        completed: isDone
+      };
+    });
+  };
+
+  const handleDailyRateKatakana = (cardId, level) => {
+    setState((prev) => ({
+      ...prev,
+      katakanaStatus: { ...prev.katakanaStatus, [cardId]: level },
+      dailyProgress: {
+        ...prev.dailyProgress,
+        kataReviewed: prev.dailyProgress.kataReviewed + 1
+      }
+    }));
+    advanceDailyStep({ kataRated: (dailySession?.kataRated || 0) + 1 });
+  };
+
+  const handleDailyCompletePhrase = (phraseId) => {
+    setState((prev) => {
+      const has = prev.masteredPhrases.includes(phraseId);
+      return {
+        ...prev,
+        masteredPhrases: has ? prev.masteredPhrases : [...prev.masteredPhrases, phraseId],
+        dailyProgress: {
+          ...prev.dailyProgress,
+          phrasePracticed: prev.dailyProgress.phrasePracticed + 1
+        }
+      };
+    });
+    advanceDailyStep({ phraseDone: (dailySession?.phraseDone || 0) + 1 });
+  };
+
+  const handleDailyAnswerQuiz = (question, option) => {
+    if (!dailySession || dailySession.pickedOptionId) return;
+    setDailySession((prev) =>
+      prev
+        ? {
+            ...prev,
+            pickedOptionId: option.id,
+            quizTotal: prev.quizTotal + 1,
+            quizCorrect: prev.quizCorrect + (option.isCorrect ? 1 : 0)
+          }
+        : null
+    );
     if (option.isCorrect && state.mistakeIds.includes(question.id)) {
       setTimeout(() => showNotice('已從錯題簿移除！', '你已成功掌握呢條日本實景題'), 200);
     }
@@ -1299,18 +1446,90 @@ export default function App() {
         </div>
       </div>
 
-      <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5 space-y-3">
-        <div className="flex items-center justify-between">
+      <div className="bg-white border border-[#E6E4DD] rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-bold text-[#1C1917] text-base">
               今日漸進式任務（Day {state.currentDay}）
             </h3>
             <p className="text-xs text-[#78716C] mt-0.5">
-              每日程度隨階段加深，完成練習自動打勾
+              一鍵連貫完成片假名、會話與實景測試，或自由進入各分頁練習
             </p>
           </div>
           <span className={missions.allDone ? VERMILION_TAG : STONE_TAG}>
             {[missions.m1, missions.m2, missions.m3].filter(Boolean).length} / 3 已完成
+          </span>
+        </div>
+
+        {(() => {
+          const dp = state.dailyProgress;
+          const doneSteps =
+            Math.min(3, dp.kataReviewed) +
+            Math.min(2, dp.phrasePracticed) +
+            Math.min(1, dp.quizAnswered);
+          const totalSteps = 6;
+          const pct = Math.round((doneSteps / totalSteps) * 100);
+
+          return (
+            <div
+              className={`rounded-xl p-4 border ${
+                missions.allDone
+                  ? 'bg-[#FFF7ED] border-[#C2410C]'
+                  : 'bg-[#F8F7F4] border-[#E6E4DD]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-bold text-[#1C1917]">
+                  {missions.allDone
+                    ? `Day ${state.currentDay} 今日修行已完結！`
+                    : `今日修行總進度：${doneSteps} / ${totalSteps} 步`}
+                </span>
+                <span className="text-xs font-bold text-[#C2410C]">{pct}%</span>
+              </div>
+              <div className="w-full h-2 bg-[#E7E5E4] rounded-full overflow-hidden mb-3">
+                <div
+                  className="h-full bg-[#C2410C] rounded-full transition-all duration-300"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+
+              {missions.allDone ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {state.currentDay < COURSE_DAYS && (
+                    <button
+                      onClick={handleAdvanceDay}
+                      className="inline-flex items-center gap-1.5 bg-[#C2410C] hover:opacity-95 text-white text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer"
+                    >
+                      推進至 Day {state.currentDay + 1}
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => startDailySession(true)}
+                    className="inline-flex items-center gap-1.5 bg-white hover:bg-[#F5F5F4] text-[#1C1917] border border-[#E6E4DD] text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    再複習一輪
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => startDailySession(false)}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#C2410C] hover:opacity-95 text-white text-sm font-bold px-5 py-2.5 rounded-xl cursor-pointer"
+                >
+                  {doneSteps === 0
+                    ? '開始今日修行（共 6 步）'
+                    : `繼續今日修行（尚餘 ${totalSteps - doneSteps} 步）`}
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          );
+        })()}
+
+        <div className="pt-1">
+          <span className="text-[11px] font-semibold text-[#78716C] block mb-2">
+            或單獨進入各分頁自由練習：
           </span>
         </div>
 
@@ -1431,6 +1650,14 @@ export default function App() {
 
     const card = filteredKatakana[safeKataIdx];
     const cardStatus = card ? state.katakanaStatus[card.id] : null;
+    const masteredInFilter = filteredKatakana.filter(
+      (item) => state.katakanaStatus[item.id] === 'easy'
+    ).length;
+    const deckProgress = filteredKatakana.length
+      ? kataCompleted
+        ? 100
+        : Math.round(((safeKataIdx + 1) / filteredKatakana.length) * 100)
+      : 0;
 
     return (
       <div className="space-y-4">
@@ -1439,9 +1666,14 @@ export default function App() {
             <div>
               <span className={STONE_TAG}>平假名對照橋樑 ・ 專攻片假名盲點</span>
               <h2 className="text-lg font-bold text-[#1C1917] mt-1">
-                片假名破冰館（已秒識 {masteredKataCount} / {allKatakana.length}）
+                片假名破冰館（總已秒識 {masteredKataCount} / {allKatakana.length}）
               </h2>
             </div>
+            {filteredKatakana.length > 0 && (
+              <span className={VERMILION_TAG}>
+                本分類已秒識 {masteredInFilter} / {filteredKatakana.length}
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -1452,6 +1684,7 @@ export default function App() {
                   setKataFilter(c.id);
                   setKataIdx(0);
                   setKataExpanded(false);
+                  setKataCompleted(false);
                 }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                   kataFilter === c.id
@@ -1463,6 +1696,24 @@ export default function App() {
               </button>
             ))}
           </div>
+
+          {filteredKatakana.length > 0 && (
+            <div className="mt-3 pt-3 border-t border-[#E6E4DD]">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#57534E] mb-1.5">
+                <span>
+                  本輪進度：{kataCompleted ? filteredKatakana.length : safeKataIdx + 1} /{' '}
+                  {filteredKatakana.length} 張
+                </span>
+                <span className="text-[#C2410C]">{deckProgress}%</span>
+              </div>
+              <div className="w-full h-1.5 bg-[#E7E5E4] rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#C2410C] rounded-full transition-all duration-300"
+                  style={{ width: `${deckProgress}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {!card ? (
@@ -1470,6 +1721,38 @@ export default function App() {
             <CheckCircle2 className="w-8 h-8 text-[#C2410C] mx-auto mb-2" />
             <p className="font-bold text-[#1C1917]">此分類暫無「待溫習」卡片！</p>
             <p className="text-xs text-[#78716C] mt-1">請切換至「全部」或「餐廳餐牌」繼續練習。</p>
+          </div>
+        ) : kataCompleted ? (
+          <div className="bg-white border-2 border-[#C2410C] rounded-2xl p-6 sm:p-8 text-center space-y-4">
+            <CheckCircle2 className="w-10 h-10 text-[#C2410C] mx-auto" />
+            <div>
+              <span className={VERMILION_TAG}>本輪已完成</span>
+              <h3 className="text-lg sm:text-xl font-bold text-[#1C1917] mt-2">
+                已完成此分類全部 {filteredKatakana.length} 張片假名！
+              </h3>
+              <p className="text-xs sm:text-sm text-[#57534E] mt-1">
+                此分類目前已秒識 {masteredInFilter} / {filteredKatakana.length} 張，不會再自動重頭循環。
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button
+                onClick={() => {
+                  setKataIdx(0);
+                  setKataExpanded(false);
+                  setKataCompleted(false);
+                }}
+                className="inline-flex items-center gap-1.5 bg-[#C2410C] text-white text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                再練一次
+              </button>
+              <button
+                onClick={() => setActiveTab('home')}
+                className="inline-flex items-center gap-1.5 bg-[#F8F7F4] border border-[#E6E4DD] text-[#1C1917] text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer"
+              >
+                返回首頁
+              </button>
+            </div>
           </div>
         ) : (
           <div className="bg-white border border-[#E6E4DD] rounded-2xl overflow-hidden">
@@ -1485,20 +1768,24 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
+                    if (safeKataIdx === 0) return;
                     setKataExpanded(false);
-                    setKataIdx(
-                      (prev) => (prev - 1 + filteredKatakana.length) % filteredKatakana.length
-                    );
+                    setKataIdx(safeKataIdx - 1);
                   }}
+                  disabled={safeKataIdx === 0}
                   aria-label="上一張"
-                  className="p-1.5 rounded-lg bg-white border border-[#E6E4DD] text-[#1C1917] hover:bg-[#F5F5F4] cursor-pointer"
+                  className="p-1.5 rounded-lg bg-white border border-[#E6E4DD] text-[#1C1917] hover:bg-[#F5F5F4] cursor-pointer disabled:opacity-40"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <button
                   onClick={() => {
                     setKataExpanded(false);
-                    setKataIdx((prev) => (prev + 1) % filteredKatakana.length);
+                    if (safeKataIdx + 1 >= filteredKatakana.length) {
+                      setKataCompleted(true);
+                    } else {
+                      setKataIdx(safeKataIdx + 1);
+                    }
                   }}
                   aria-label="下一張"
                   className="p-1.5 rounded-lg bg-white border border-[#E6E4DD] text-[#1C1917] hover:bg-[#F5F5F4] cursor-pointer"
@@ -1649,13 +1936,27 @@ export default function App() {
       { id: 'starred', label: `已收藏 (${state.starredPhrases.length})` }
     ];
 
+    const masteredInPhraseFilter = filteredPhrases.filter((p) =>
+      state.masteredPhrases.includes(p.id)
+    ).length;
+    const phraseProgress = filteredPhrases.length
+      ? Math.round((masteredInPhraseFilter / filteredPhrases.length) * 100)
+      : 0;
+
     return (
       <div className="space-y-4">
         <div className="bg-white border border-[#E6E4DD] rounded-2xl p-4 sm:p-5">
-          <span className={STONE_TAG}>雙階梯設計：Lv.1 單字急救 ➔ Lv.2 萬能禮貌單句</span>
-          <h2 className="text-lg font-bold text-[#1C1917] mt-1 mb-3">
-            餐廳訂位點菜 ＆ 動漫語感轉換庫
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <span className={STONE_TAG}>雙階梯設計：Lv.1 單字急救 ➔ Lv.2 萬能禮貌單句</span>
+              <h2 className="text-lg font-bold text-[#1C1917] mt-1">
+                餐廳訂位點菜 ＆ 動漫語感轉換庫
+              </h2>
+            </div>
+            <span className={VERMILION_TAG}>
+              總已掌握 {state.masteredPhrases.length} / {allPhrases.length} 句
+            </span>
+          </div>
 
           <div className="flex flex-wrap gap-2">
             {categories.map((cat) => (
@@ -1672,6 +1973,23 @@ export default function App() {
               </button>
             ))}
           </div>
+
+          {filteredPhrases.length > 0 && (
+            <div className="mt-3 pt-3 border-t border-[#E6E4DD]">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#57534E] mb-1.5">
+                <span>
+                  此分類已掌握：{masteredInPhraseFilter} / {filteredPhrases.length} 句
+                </span>
+                <span className="text-[#C2410C]">{phraseProgress}%</span>
+              </div>
+              <div className="w-full h-1.5 bg-[#E7E5E4] rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#C2410C] rounded-full transition-all duration-300"
+                  style={{ width: `${phraseProgress}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {filteredPhrases.length === 0 ? (
@@ -1828,6 +2146,11 @@ export default function App() {
       state.quizStats.total > 0
         ? Math.round((state.quizStats.correct / state.quizStats.total) * 100)
         : 0;
+    const quizProgress = filteredQuizzes.length
+      ? quizCompleted
+        ? 100
+        : Math.round(((safeQuizIdx + 1) / filteredQuizzes.length) * 100)
+      : 0;
 
     return (
       <div className="space-y-4">
@@ -1852,6 +2175,8 @@ export default function App() {
                   setQuizMode(m.id);
                   setQuizIdx(0);
                   setPickedOptionId(null);
+                  setQuizCompleted(false);
+                  setQuizRoundStats({ answered: 0, correct: 0 });
                 }}
                 className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                   quizMode === m.id
@@ -1863,6 +2188,24 @@ export default function App() {
               </button>
             ))}
           </div>
+
+          {filteredQuizzes.length > 0 && (
+            <div className="mt-3 pt-3 border-t border-[#E6E4DD]">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#57534E] mb-1.5">
+                <span>
+                  本輪進度：{quizCompleted ? filteredQuizzes.length : safeQuizIdx + 1} /{' '}
+                  {filteredQuizzes.length} 題
+                </span>
+                <span className="text-[#C2410C]">{quizProgress}%</span>
+              </div>
+              <div className="w-full h-1.5 bg-[#E7E5E4] rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#C2410C] rounded-full transition-all duration-300"
+                  style={{ width: `${quizProgress}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {!q ? (
@@ -1872,6 +2215,40 @@ export default function App() {
             <p className="text-xs text-[#78716C] mt-1">
               請揀選上方 Lv.1 – Lv.3 繼續挑戰店員 Roleplay 同餐牌食券機題目。
             </p>
+          </div>
+        ) : quizCompleted ? (
+          <div className="bg-white border-2 border-[#C2410C] rounded-2xl p-6 sm:p-8 text-center space-y-4">
+            <CheckCircle2 className="w-10 h-10 text-[#C2410C] mx-auto" />
+            <div>
+              <span className={VERMILION_TAG}>本輪測試已完成</span>
+              <h3 className="text-lg sm:text-xl font-bold text-[#1C1917] mt-2">
+                已完成全部 {filteredQuizzes.length} 題實景測試！
+              </h3>
+              <p className="text-xs sm:text-sm text-[#57534E] mt-1">
+                本輪答對 {quizRoundStats.correct} / {quizRoundStats.answered} 題 ・ 錯題簿尚餘{' '}
+                {state.mistakeIds.length} 題
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button
+                onClick={() => {
+                  setQuizIdx(0);
+                  setPickedOptionId(null);
+                  setQuizCompleted(false);
+                  setQuizRoundStats({ answered: 0, correct: 0 });
+                }}
+                className="inline-flex items-center gap-1.5 bg-[#C2410C] text-white text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                再測一次
+              </button>
+              <button
+                onClick={() => setActiveTab('home')}
+                className="inline-flex items-center gap-1.5 bg-[#F8F7F4] border border-[#E6E4DD] text-[#1C1917] text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer"
+              >
+                返回首頁
+              </button>
+            </div>
           </div>
         ) : (
           <div className="bg-white border border-[#E6E4DD] rounded-2xl p-4 sm:p-6 space-y-4">
@@ -2023,17 +2400,20 @@ export default function App() {
                   <span className="font-bold text-[#C2410C] mr-1.5">廣東話實戰解析：</span>
                   {q.explanation}
                 </p>
-                {filteredQuizzes.length > 1 && (
-                  <button
-                    onClick={() => {
-                      setPickedOptionId(null);
-                      setQuizIdx((prev) => (prev + 1) % filteredQuizzes.length);
-                    }}
-                    className="inline-flex items-center gap-1.5 bg-[#292524] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer shrink-0"
-                  >
-                    下一題 <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                <button
+                  onClick={() => {
+                    setPickedOptionId(null);
+                    if (safeQuizIdx + 1 >= filteredQuizzes.length) {
+                      setQuizCompleted(true);
+                    } else {
+                      setQuizIdx(safeQuizIdx + 1);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 bg-[#292524] text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer shrink-0"
+                >
+                  {safeQuizIdx + 1 >= filteredQuizzes.length ? '完成本輪測試' : '下一題'}{' '}
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
               </div>
             )}
           </div>
@@ -2268,6 +2648,387 @@ export default function App() {
     </div>
   );
 
+  const renderDailySession = () => {
+    if (!dailySession || dailySession.steps.length === 0) {
+      return renderHomeTab();
+    }
+
+    const totalSteps = dailySession.steps.length;
+    const currentStep = dailySession.steps[dailySession.idx];
+    const progressPct = dailySession.completed
+      ? 100
+      : Math.round(((dailySession.idx + 1) / totalSteps) * 100);
+    const kindLabel =
+      currentStep?.kind === 'katakana'
+        ? '片假名破冰'
+        : currentStep?.kind === 'phrase'
+        ? '餐廳＆動漫會話'
+        : '實景測試';
+
+    return (
+      <div className="space-y-4">
+        <div className="bg-white border border-[#E6E4DD] rounded-2xl p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <button
+              onClick={() => {
+                setDailySession(null);
+                setActiveTab('home');
+              }}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#57534E] hover:text-[#1C1917] cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              返回首頁
+            </button>
+            <span className={dailySession.completed ? VERMILION_TAG : CHARCOAL_TAG}>
+              {dailySession.completed
+                ? `Day ${state.currentDay} 已完成`
+                : `步驟 ${dailySession.idx + 1} / ${totalSteps} ・ ${kindLabel}`}
+            </span>
+          </div>
+
+          <div className="w-full h-2 bg-[#E7E5E4] rounded-full overflow-hidden">
+            <div
+              className="h-full bg-[#C2410C] rounded-full transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        {dailySession.completed ? (
+          <div className="bg-white border-2 border-[#C2410C] rounded-2xl p-6 sm:p-8 text-center space-y-4">
+            <CheckCircle2 className="w-12 h-12 text-[#C2410C] mx-auto" />
+            <div>
+              <span className={VERMILION_TAG}>今日修行完結</span>
+              <h2 className="text-xl font-bold text-[#1C1917] mt-2">
+                Day {state.currentDay} 今日修行已完成！
+              </h2>
+              <p className="text-xs sm:text-sm text-[#57534E] mt-1">
+                本輪完成：片假名 {dailySession.kataRated} 張 ・ 會話 {dailySession.phraseDone} 句 ・
+                測試 {dailySession.quizCorrect}/{dailySession.quizTotal} 題
+              </p>
+              <p className="text-xs font-semibold text-[#C2410C] mt-1">
+                目前日本實景解讀力：{comprehensionPercent}%
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              {state.currentDay < COURSE_DAYS && (
+                <button
+                  onClick={() => {
+                    handleAdvanceDay();
+                    setDailySession(null);
+                    setActiveTab('home');
+                  }}
+                  className="inline-flex items-center gap-1.5 bg-[#C2410C] hover:opacity-95 text-white text-xs font-bold px-5 py-2.5 rounded-xl cursor-pointer"
+                >
+                  推進至 Day {state.currentDay + 1}
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  setDailySession(null);
+                  setActiveTab('home');
+                }}
+                className="inline-flex items-center gap-1.5 bg-[#F8F7F4] border border-[#E6E4DD] text-[#1C1917] text-xs font-bold px-5 py-2.5 rounded-xl cursor-pointer"
+              >
+                返回首頁
+              </button>
+            </div>
+          </div>
+        ) : currentStep.kind === 'katakana' ? (
+          <div className="bg-white border border-[#E6E4DD] rounded-2xl overflow-hidden">
+            <div className="bg-[#F8F7F4] px-4 sm:px-6 py-3 border-b border-[#E6E4DD] flex items-center justify-between gap-2">
+              <span className={CHARCOAL_TAG}>Lv.{currentStep.item.stage} ・ 片假名</span>
+              <button
+                onClick={() =>
+                  playJapanese(currentStep.item.katakana, `daily-kata-${currentStep.item.id}`)
+                }
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                  speakingKey === `daily-kata-${currentStep.item.id}`
+                    ? 'bg-[#C2410C] text-white border-[#C2410C]'
+                    : 'bg-white text-[#1C1917] border-[#E6E4DD]'
+                }`}
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                聽發音
+              </button>
+            </div>
+
+            <div className="p-6 sm:p-8 text-center">
+              <p className="text-xs text-[#78716C]">用你熟悉嘅平假名讀出呢組片假名：</p>
+              <div className="text-3xl sm:text-5xl font-bold tracking-wider text-[#1C1917] my-4">
+                {currentStep.item.katakana}
+              </div>
+
+              {(state.settings.showFurigana || state.settings.showRomaji) && (
+                <div className="inline-flex flex-wrap items-center justify-center gap-2 bg-[#F8F7F4] border border-[#E6E4DD] px-4 py-1.5 rounded-full text-xs sm:text-sm mb-5">
+                  {state.settings.showFurigana && (
+                    <span className="font-bold text-[#1C1917]">
+                      平假名：{currentStep.item.hiragana}
+                    </span>
+                  )}
+                  {state.settings.showFurigana && state.settings.showRomaji && (
+                    <span className="text-[#D6D3D1]">|</span>
+                  )}
+                  {state.settings.showRomaji && (
+                    <span className="text-[#57534E] font-mono">
+                      {currentStep.item.romaji}（粵音近似：{currentStep.item.cantonese}）
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {!dailySession.expanded ? (
+                <div className="pt-1">
+                  <button
+                    onClick={() =>
+                      setDailySession((prev) => (prev ? { ...prev, expanded: true } : null))
+                    }
+                    className="inline-flex items-center gap-2 bg-[#292524] hover:bg-[#1C1917] text-white text-sm font-semibold px-6 py-3 rounded-xl cursor-pointer"
+                  >
+                    <RotateCw className="w-4 h-4" />
+                    翻開意思・字形聯想＆真實餐牌例句
+                  </button>
+                </div>
+              ) : (
+                <div className="text-left bg-[#F8F7F4] border border-[#E6E4DD] rounded-2xl p-4 sm:p-5 space-y-3 mt-1">
+                  <div>
+                    <span className="text-[11px] text-[#78716C] block">中文意思</span>
+                    <span className="text-lg sm:text-xl font-bold text-[#C2410C]">
+                      {currentStep.item.meaning}
+                    </span>
+                  </div>
+                  <div className="bg-white border border-[#E6E4DD] rounded-xl p-3.5">
+                    <span className="text-xs font-bold text-[#1C1917] block mb-1">
+                      廣東話字形聯想記憶法：
+                    </span>
+                    <p className="text-xs sm:text-sm text-[#57534E] leading-relaxed">
+                      {currentStep.item.mnemonic}
+                    </p>
+                  </div>
+                  <div className="bg-white border border-[#E6E4DD] rounded-xl p-3.5">
+                    <span className="text-[11px] text-[#78716C] block">真實日本餐牌／告示例句：</span>
+                    <p className="font-bold text-[#1C1917] text-sm sm:text-base mt-0.5">
+                      {currentStep.item.menuExample}
+                    </p>
+                    <p className="text-xs text-[#57534E] mt-0.5">{currentStep.item.menuMeaning}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="bg-[#F8F7F4] px-4 sm:px-6 py-3.5 border-t border-[#E6E4DD]">
+              <div className="grid grid-cols-3 gap-2.5">
+                {[
+                  { id: 'hard', label: '未熟', sub: '放入待溫習' },
+                  { id: 'good', label: '有印象', sub: '聽日再溫' },
+                  { id: 'easy', label: '秒識 ✓', sub: '已掌握' }
+                ].map((btn) => (
+                  <button
+                    key={btn.id}
+                    onClick={() => handleDailyRateKatakana(currentStep.item.id, btn.id)}
+                    className="py-2.5 rounded-xl border bg-white hover:bg-[#F5F5F4] text-[#1C1917] border-[#E6E4DD] text-xs sm:text-sm font-bold cursor-pointer"
+                  >
+                    {btn.label}
+                    <span className="block text-[10px] font-normal text-[#78716C] mt-0.5">
+                      {btn.sub}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : currentStep.kind === 'phrase' ? (
+          <div className="bg-white border border-[#E6E4DD] rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="border-b border-[#E6E4DD] pb-3">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <span className={CHARCOAL_TAG}>Month {currentStep.item.stage}</span>
+                <span className={STONE_TAG}>{currentStep.item.kanjiClue}</span>
+              </div>
+              <h3 className="font-bold text-[#1C1917] text-base">
+                {currentStep.item.situation}
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="bg-[#F8F7F4] border border-[#E6E4DD] rounded-xl p-3.5">
+                <div className="flex items-center justify-between mb-2">
+                  <span className={STONE_TAG}>Lv.1 單字急救</span>
+                  <button
+                    onClick={() =>
+                      playJapanese(currentStep.item.lv1.jp, `daily-lv1-${currentStep.item.id}`)
+                    }
+                    aria-label="播放 Lv.1 發音"
+                    className="p-1.5 rounded-full border bg-white text-[#1C1917] border-[#E6E4DD] cursor-pointer"
+                  >
+                    <Volume2 className="w-4 h-4" />
+                  </button>
+                </div>
+                {state.settings.showFurigana && (
+                  <p className="text-xs text-[#57534E]">{currentStep.item.lv1.furi}</p>
+                )}
+                <p className="text-base sm:text-lg font-bold text-[#1C1917] mt-0.5">
+                  {currentStep.item.lv1.jp}
+                </p>
+                <p className="text-xs text-[#57534E] mt-2 pt-2 border-t border-[#E6E4DD]">
+                  {currentStep.item.lv1.meaning}
+                </p>
+              </div>
+
+              <div className="bg-white border border-[#292524]/30 rounded-xl p-3.5">
+                <div className="flex items-center justify-between mb-2">
+                  <span className={CHARCOAL_TAG}>Lv.2 萬能禮貌單句</span>
+                  <button
+                    onClick={() =>
+                      playJapanese(currentStep.item.lv2.jp, `daily-lv2-${currentStep.item.id}`)
+                    }
+                    aria-label="播放 Lv.2 發音"
+                    className="p-1.5 rounded-full border bg-[#F8F7F4] text-[#1C1917] border-[#E6E4DD] cursor-pointer"
+                  >
+                    <Volume2 className="w-4 h-4" />
+                  </button>
+                </div>
+                {state.settings.showFurigana && (
+                  <p className="text-xs text-[#57534E]">{currentStep.item.lv2.furi}</p>
+                )}
+                <p className="text-base sm:text-lg font-bold text-[#1C1917] mt-0.5">
+                  {currentStep.item.lv2.jp}
+                </p>
+                <p className="text-xs font-semibold text-[#C2410C] mt-2 pt-2 border-t border-[#E6E4DD]">
+                  {currentStep.item.lv2.meaning}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-[#F8F7F4] border border-[#E6E4DD] rounded-xl px-3.5 py-2.5 text-xs text-[#57534E]">
+              <span className="font-bold text-[#1C1917] mr-1.5">現場貼士：</span>
+              {currentStep.item.tip}
+            </div>
+
+            <button
+              onClick={() => handleDailyCompletePhrase(currentStep.item.id)}
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#C2410C] hover:opacity-95 text-white text-sm font-bold py-3 rounded-xl cursor-pointer"
+            >
+              <Check className="w-4 h-4" />
+              {dailySession.idx + 1 >= totalSteps ? '已掌握・完成今日修行' : '已掌握・下一步'}
+            </button>
+          </div>
+        ) : (
+          <div className="bg-white border border-[#E6E4DD] rounded-2xl p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E6E4DD] pb-3">
+              <span className={CHARCOAL_TAG}>
+                {currentStep.item.type === 'roleplay'
+                  ? '🗣️ 店員對話 Roleplay'
+                  : '📟 實景餐牌／食券機'}
+              </span>
+              <span className={STONE_TAG}>Lv.{currentStep.item.stage}</span>
+            </div>
+
+            {currentStep.item.type === 'roleplay' ? (
+              <div className="bg-[#F8F7F4] border border-[#E6E4DD] rounded-xl p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#57534E]">
+                    {currentStep.item.staffRole}
+                  </span>
+                  <button
+                    onClick={() =>
+                      playJapanese(currentStep.item.staffJp, `daily-quiz-${currentStep.item.id}`)
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border bg-white text-[#1C1917] border-[#E6E4DD] cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" /> 聽店員發音
+                  </button>
+                </div>
+                <p className="text-base sm:text-lg font-bold text-[#1C1917]">
+                  「{currentStep.item.staffJp}」
+                </p>
+              </div>
+            ) : (
+              <div className="bg-[#F8F7F4] border border-[#E6E4DD] rounded-xl p-4 space-y-2.5">
+                <span className="text-xs font-bold text-[#1C1917] block">
+                  {currentStep.item.boardTitle}
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {currentStep.item.boardRows.map((row) => (
+                    <div
+                      key={row.tag}
+                      className="bg-white border border-[#E6E4DD] rounded-lg p-3 flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <span className={CHARCOAL_TAG}>{row.tag}</span>
+                        <p className="text-xs sm:text-sm font-bold text-[#1C1917] mt-1">
+                          {row.title}
+                        </p>
+                      </div>
+                      <span className="text-xs font-bold text-[#57534E] shrink-0">{row.price}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="border-l-2 border-[#C2410C] bg-[#F8F7F4] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-[#1C1917]">
+              {currentStep.item.question}
+            </div>
+
+            <div className="space-y-2.5">
+              {currentStep.item.options.map((opt) => {
+                const isPicked = dailySession.pickedOptionId === opt.id;
+                let borderStyle = 'bg-white hover:bg-[#F8F7F4] border-[#E6E4DD]';
+                if (dailySession.pickedOptionId) {
+                  if (opt.isCorrect) {
+                    borderStyle = 'bg-[#FFF7ED] border-[#C2410C] ring-1 ring-[#C2410C]';
+                  } else if (isPicked) {
+                    borderStyle = 'bg-[#F5F5F4] border-[#292524]';
+                  } else {
+                    borderStyle = 'bg-white opacity-60 border-[#E6E4DD]';
+                  }
+                }
+                return (
+                  <div
+                    key={opt.id}
+                    onClick={() => handleDailyAnswerQuiz(currentStep.item, opt)}
+                    className={`p-3.5 rounded-xl border transition-all flex items-center justify-between gap-3 cursor-pointer ${borderStyle}`}
+                  >
+                    <div>
+                      <span className={CHARCOAL_TAG}>{opt.id}</span>
+                      <p className="text-sm sm:text-base font-bold text-[#1C1917] mt-1">
+                        {opt.text}
+                      </p>
+                    </div>
+                    {dailySession.pickedOptionId && opt.isCorrect && (
+                      <Check className="w-5 h-5 text-[#C2410C] shrink-0" />
+                    )}
+                    {isPicked && !opt.isCorrect && (
+                      <X className="w-5 h-5 text-[#1C1917] shrink-0" />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {dailySession.pickedOptionId && (
+              <div className="bg-[#F8F7F4] border border-[#E6E4DD] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs sm:text-sm text-[#1C1917] leading-relaxed flex-1">
+                  <span className="font-bold text-[#C2410C] mr-1.5">廣東話實戰解析：</span>
+                  {currentStep.item.explanation}
+                </p>
+                <button
+                  onClick={() => advanceDailyStep()}
+                  className="inline-flex items-center gap-1.5 bg-[#C2410C] text-white text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer shrink-0"
+                >
+                  {dailySession.idx + 1 >= totalSteps ? '完成今日修行' : '下一題'}
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const navItems = [
     { id: 'home', label: '首頁', deskLabel: '首頁・今日修行', icon: Home },
     { id: 'katakana', label: '片假名', deskLabel: '片假名破冰館', icon: Layers },
@@ -2284,6 +3045,8 @@ export default function App() {
 
   const renderActiveContent = () => {
     switch (activeTab) {
+      case 'daily':
+        return renderDailySession();
       case 'home':
         return renderHomeTab();
       case 'katakana':
